@@ -1,0 +1,4 @@
+# Prompt settings for junior learners.
+time_format: "%H:%M"
+show_git: "1"
+max_dir: "32"
