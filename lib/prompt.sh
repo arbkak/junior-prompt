@@ -5,30 +5,69 @@ PROMPT_TIME_FORMAT="${PROMPT_TIME_FORMAT:-%H:%M}"
 PROMPT_SHOW_GIT="${PROMPT_SHOW_GIT:-1}"
 PROMPT_MAX_DIR="${PROMPT_MAX_DIR:-32}"
 
+_prompt_warn() {
+  printf 'prompt: %s\n' "$1" >&2
+}
+
+_prompt_trim() {
+  local value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  printf '%s' "$value"
+}
+
 load_prompt_config() {
   PROMPT_TIME_FORMAT="%H:%M"
   PROMPT_SHOW_GIT="1"
   PROMPT_MAX_DIR="32"
 
   local config_file="${1:-${PROMPT_CONFIG:-}}"
-  [ -n "$config_file" ] && [ -r "$config_file" ] || return 0
+  if [ -z "$config_file" ] || [ ! -r "$config_file" ]; then
+    return 0
+  fi
 
   local line key value
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%%#*}"
-    line="${line#"${line%%[![:space:]]*}"}"
-    line="${line%"${line##*[![:space:]]}"}"
+    line="$(_prompt_trim "$line")"
     [ -z "$line" ] && continue
-    key="${line%%:*}"
-    value="${line#*:}"
-    key="${key%"${key##*[![:space:]]}"}"
-    value="${value#"${value%%[![:space:]]*}"}"
+
+    case "$line" in
+      *:*) ;;
+      *)
+        _prompt_warn "ignoring malformed config line"
+        continue
+        ;;
+    esac
+
+    key="$(_prompt_trim "${line%%:*}")"
+    value="$(_prompt_trim "${line#*:}")"
     value="${value%\"}"
     value="${value#\"}"
+
     case "$key" in
-      time_format) [ -n "$value" ] && PROMPT_TIME_FORMAT="$value" ;;
-      show_git) PROMPT_SHOW_GIT="$value" ;;
-      max_dir) PROMPT_MAX_DIR="$value" ;;
+      time_format)
+        [ -n "$value" ] && PROMPT_TIME_FORMAT="$value"
+        ;;
+      show_git)
+        case "$value" in
+          0|1) PROMPT_SHOW_GIT="$value" ;;
+          *) _prompt_warn "show_git must be 0 or 1" ;;
+        esac
+        ;;
+      max_dir)
+        case "$value" in
+          ''|*[!0-9]*) _prompt_warn "max_dir must be a number" ;;
+          *)
+            if [ "$value" -ge 8 ]; then
+              PROMPT_MAX_DIR="$value"
+            else
+              _prompt_warn "max_dir must be at least 8"
+            fi
+            ;;
+        esac
+        ;;
+      *) : ;;
     esac
   done < "$config_file"
 }
@@ -73,5 +112,8 @@ build_prompt() {
 
 enable_prompt() {
   load_prompt_config
-  PROMPT_COMMAND="build_prompt${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+  case ";${PROMPT_COMMAND:-};" in
+    *";build_prompt;"*) ;;
+    *) PROMPT_COMMAND="build_prompt${PROMPT_COMMAND:+; $PROMPT_COMMAND}" ;;
+  esac
 }
